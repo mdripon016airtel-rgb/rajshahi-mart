@@ -34,6 +34,7 @@ router.post('/', async (req, res, next) => {
   }
 
   let client;
+  let transactionStarted = false;
 
   try {
     client = await getClient();
@@ -41,17 +42,16 @@ router.post('/', async (req, res, next) => {
     const { items, address, paymentMethod } = parsed.data;
 
     await client.query('BEGIN');
-
-    const quantities = new Map();
+    transactionStarted = true;
 
     // COMBINE DUPLICATE PRODUCTS
+    const quantities = new Map();
+
     for (const item of items) {
       const oldQuantity = quantities.get(item.productId) || 0;
       const newQuantity = oldQuantity + item.quantity;
 
       if (newQuantity > 100) {
-        await client.query('ROLLBACK');
-
         return res.status(400).json({
           success: false,
           message: 'Maximum quantity per product is 100'
@@ -75,31 +75,39 @@ router.post('/', async (req, res, next) => {
     );
 
     if (productsResult.rows.length !== productIds.length) {
-      await client.query('ROLLBACK');
-
       return res.status(400).json({
         success: false,
         message: 'One or more products are unavailable'
       });
     }
 
-    let total = 0;
+    let totalCents = 0n;
     const orderItems = [];
 
+    // VALIDATE STOCK AND CALCULATE TOTAL
     for (const product of productsResult.rows) {
       const quantity = quantities.get(product.id);
-      const price = Number(product.price);
+      const stock = Number(product.stock);
 
-      if (Number(product.stock) < quantity) {
-        await client.query('ROLLBACK');
-
+      if (!Number.isSafeInteger(stock) || stock < quantity) {
         return res.status(400).json({
           success: false,
           message: `${product.name} has insufficient stock`
         });
       }
 
-      total += price * quantity;
+      const price = String(product.price);
+      const [whole, fraction = ''] = price.split('.');
+
+      if (!/^\d+$/.test(whole) || !/^\d{1,2}$/.test(fraction)) {
+        throw new Error('Invalid product price in database');
+      }
+
+      const priceInCents =
+        BigInt(whole) * 100n +
+        BigInt((fraction + '00').slice(0, 2));
+
+      totalCents += priceInCents * BigInt(quantity);
 
       orderItems.push({
         productId: product.id,
@@ -107,6 +115,18 @@ router.post('/', async (req, res, next) => {
         price
       });
     }
+
+    // PREVENT INVALID TOTAL
+    if (totalCents <= 0n) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid order total'
+      });
+    }
+
+    const total = `${totalCents / 100n}.${String(
+      totalCents % 100n
+    ).padStart(2, '0')}`;
 
     // CREATE ORDER
     const orderResult = await client.query(
@@ -156,7 +176,7 @@ router.post('/', async (req, res, next) => {
         ]
       );
 
-      await client.query(
+      const stockResult = await client.query(
         `UPDATE products
          SET stock = stock - $1,
              updated_at = NOW()
@@ -167,9 +187,14 @@ router.post('/', async (req, res, next) => {
           item.productId
         ]
       );
+
+      if (stockResult.rowCount !== 1) {
+        throw new Error('Product stock update failed');
+      }
     }
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     res.status(201).json({
       success: true,
@@ -178,7 +203,7 @@ router.post('/', async (req, res, next) => {
     });
 
   } catch (error) {
-    if (client) {
+    if (client && transactionStarted) {
       await client.query('ROLLBACK').catch(() => {});
     }
 
