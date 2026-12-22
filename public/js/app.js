@@ -2,7 +2,12 @@
 const API = '/api';
 
 let products = [];
-let cart = JSON.parse(localStorage.getItem('rajshahi_cart') || '[]');
+let categories = [];
+
+let cart = JSON.parse(
+  localStorage.getItem('rajshahi_cart') || '[]'
+);
+
 let currentPage = 1;
 let searchTerm = '';
 let selectedCategory = '';
@@ -48,6 +53,48 @@ async function api(path, options = {}) {
   return data;
 }
 
+// LOAD CATEGORIES
+async function loadCategories() {
+  const list = document.getElementById('categoryList');
+
+  try {
+    const data = await api('/categories');
+
+    categories = data.categories || [];
+
+    renderCategories();
+  } catch (error) {
+    list.innerHTML = `
+      <p>${escapeHTML(error.message)}</p>
+    `;
+  }
+}
+
+// SHOW CATEGORIES
+function renderCategories() {
+  const list = document.getElementById('categoryList');
+
+  list.innerHTML = `
+    <button
+      type="button"
+      data-category=""
+      class="${selectedCategory === '' ? 'active' : ''}"
+    >
+      All Products
+    </button>
+
+    ${categories.map(category => `
+      <button
+        type="button"
+        data-category="${escapeHTML(category.id)}"
+        class="${selectedCategory === category.id ? 'active' : ''}"
+      >
+        ${escapeHTML(category.name)}
+      </button>
+    `).join('')}
+  `;
+}
+
 // LOAD PRODUCTS
 async function loadProducts() {
   const list = document.getElementById('productList');
@@ -63,12 +110,15 @@ async function loadProducts() {
     });
 
     const data = await api(`/products?${params}`);
+
     products = data.products || [];
 
     renderProducts();
     renderPagination(data.page || 1);
   } catch (error) {
-    list.innerHTML = `<p>${escapeHTML(error.message)}</p>`;
+    list.innerHTML = `
+      <p>${escapeHTML(error.message)}</p>
+    `;
   }
 }
 
@@ -135,7 +185,9 @@ function renderPagination(page) {
     <button id="previousPage" ${page <= 1 ? 'disabled' : ''}>
       Previous
     </button>
+
     <span>Page ${page}</span>
+
     <button id="nextPage">
       Next
     </button>
@@ -327,7 +379,7 @@ document.getElementById('checkoutBtn').addEventListener('click', async () => {
   }
 });
 
-// EVENT LISTENERS
+// PRODUCT EVENTS
 document.getElementById('productList').addEventListener('click', event => {
   const button = event.target.closest('.add-cart');
 
@@ -336,6 +388,7 @@ document.getElementById('productList').addEventListener('click', event => {
   }
 });
 
+// CART EVENTS
 document.getElementById('cartItems').addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
 
@@ -364,6 +417,7 @@ document.getElementById('cartItems').addEventListener('click', event => {
   saveCart();
 });
 
+// SEARCH
 document.getElementById('searchBtn').addEventListener('click', () => {
   searchTerm = document.getElementById('searchInput').value.trim();
   currentPage = 1;
@@ -376,11 +430,13 @@ document.getElementById('searchInput').addEventListener('keydown', event => {
   }
 });
 
+// SORT
 document.getElementById('sortSelect').addEventListener('change', event => {
   sortMode = event.target.value;
   renderProducts();
 });
 
+// CATEGORY FILTER
 document.getElementById('categoryList').addEventListener('click', event => {
   const button = event.target.closest('[data-category]');
 
@@ -388,11 +444,16 @@ document.getElementById('categoryList').addEventListener('click', event => {
 
   selectedCategory = button.dataset.category;
   currentPage = 1;
+
+  renderCategories();
   loadProducts();
 });
 
+// FOOTER YEAR
 document.getElementById('currentYear').textContent =
   new Date().getFullYear();
 
+// INITIAL LOAD
 renderCart();
+loadCategories();
 loadProducts();
