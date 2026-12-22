@@ -1,0 +1,27 @@
+
+services:
+  - type: web
+    name: rajshahi-mart
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      - key: JWT_SECRET
+        generateValue: true
+
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rajshahi-mart-db
+          property: connectionString
+
+databases:
+  - name: rajshahi-mart-db
+    plan: basic-256mb
+    databaseName: rajshahi_mart
+    user: rajshahi_admin
