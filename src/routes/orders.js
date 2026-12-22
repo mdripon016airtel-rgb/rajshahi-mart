@@ -33,26 +33,24 @@ router.post('/', async (req, res, next) => {
     });
   }
 
-  const client = await getClient();
-
-  let transactionStarted = false;
+  let client;
 
   try {
+    client = await getClient();
+
     const { items, address, paymentMethod } = parsed.data;
 
     await client.query('BEGIN');
-    transactionStarted = true;
 
-    // COMBINE DUPLICATE PRODUCTS
     const quantities = new Map();
 
+    // COMBINE DUPLICATE PRODUCTS
     for (const item of items) {
       const oldQuantity = quantities.get(item.productId) || 0;
       const newQuantity = oldQuantity + item.quantity;
 
       if (newQuantity > 100) {
         await client.query('ROLLBACK');
-        transactionStarted = false;
 
         return res.status(400).json({
           success: false,
@@ -78,7 +76,6 @@ router.post('/', async (req, res, next) => {
 
     if (productsResult.rows.length !== productIds.length) {
       await client.query('ROLLBACK');
-      transactionStarted = false;
 
       return res.status(400).json({
         success: false,
@@ -95,7 +92,6 @@ router.post('/', async (req, res, next) => {
 
       if (Number(product.stock) < quantity) {
         await client.query('ROLLBACK');
-        transactionStarted = false;
 
         return res.status(400).json({
           success: false,
@@ -107,7 +103,6 @@ router.post('/', async (req, res, next) => {
 
       orderItems.push({
         productId: product.id,
-        name: product.name,
         quantity,
         price
       });
@@ -175,7 +170,6 @@ router.post('/', async (req, res, next) => {
     }
 
     await client.query('COMMIT');
-    transactionStarted = false;
 
     res.status(201).json({
       success: true,
@@ -184,14 +178,14 @@ router.post('/', async (req, res, next) => {
     });
 
   } catch (error) {
-    if (transactionStarted) {
+    if (client) {
       await client.query('ROLLBACK').catch(() => {});
     }
 
     next(error);
 
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
