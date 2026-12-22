@@ -54,7 +54,10 @@ function createToken(user) {
     },
     process.env.JWT_SECRET,
     {
-      expiresIn: '7d'
+      {
+  expiresIn: '7d',
+  algorithm: 'HS256'
+    }
     }
   );
 }
