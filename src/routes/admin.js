@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../config/database.js';
@@ -7,6 +8,7 @@ const router = Router();
 
 router.use(requireAuth, requireAdmin);
 
+// PRODUCT VALIDATION
 const productSchema = z.object({
   name: z.string().trim().min(2).max(200),
   description: z.string().max(5000).optional().default(''),
@@ -17,15 +19,25 @@ const productSchema = z.object({
   imageUrl: z.string().url().nullable().optional()
 });
 
+// DASHBOARD STATISTICS
 router.get('/dashboard', async (req, res, next) => {
   try {
     const result = await query(`
       SELECT
-        (SELECT COUNT(*) FROM users WHERE role = 'customer') AS customers,
-        (SELECT COUNT(*) FROM products) AS products,
+        (SELECT COUNT(*) FROM users
+         WHERE role = 'customer') AS customers,
+
+        (SELECT COUNT(*) FROM products
+         WHERE is_active = TRUE) AS products,
+
         (SELECT COUNT(*) FROM orders) AS orders,
+
         (SELECT COALESCE(SUM(total_amount), 0)
-         FROM orders WHERE payment_status = 'paid') AS revenue
+         FROM orders
+         WHERE payment_status = 'paid') AS revenue,
+
+        (SELECT COUNT(*) FROM orders
+         WHERE order_status = 'pending') AS pending_orders
     `);
 
     res.json({
@@ -37,6 +49,52 @@ router.get('/dashboard', async (req, res, next) => {
   }
 });
 
+// GET ALL PRODUCTS
+router.get('/products', async (req, res, next) => {
+  try {
+    const page = Math.max(
+      1,
+      Math.floor(Number(req.query.page) || 1)
+    );
+
+    const limit = Math.min(
+      50,
+      Math.max(1, Math.floor(Number(req.query.limit) || 20))
+    );
+
+    const offset = (page - 1) * limit;
+
+    const countResult = await query(
+      `SELECT COUNT(*)::int AS total
+       FROM products`
+    );
+
+    const result = await query(
+      `SELECT *
+       FROM products
+       ORDER BY created_at DESC
+       LIMIT $1 OFFSET $2`,
+      [limit, offset]
+    );
+
+    const total = countResult.rows[0].total;
+
+    res.json({
+      success: true,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit)
+      },
+      products: result.rows
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ADD PRODUCT
 router.post('/products', async (req, res, next) => {
   try {
     const parsed = productSchema.safeParse(req.body);
@@ -44,6 +102,7 @@ router.post('/products', async (req, res, next) => {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
+        message: 'Invalid product information',
         errors: parsed.error.issues
       });
     }
@@ -52,8 +111,16 @@ router.post('/products', async (req, res, next) => {
 
     const result = await query(
       `INSERT INTO products
-       (name, description, price, compare_price,
-        stock, category_id, image_url, is_active)
+       (
+         name,
+         description,
+         price,
+         compare_price,
+         stock,
+         category_id,
+         image_url,
+         is_active
+       )
        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
        RETURNING *`,
       [
@@ -69,6 +136,7 @@ router.post('/products', async (req, res, next) => {
 
     res.status(201).json({
       success: true,
+      message: 'Product added successfully',
       product: result.rows[0]
     });
   } catch (error) {
@@ -76,6 +144,7 @@ router.post('/products', async (req, res, next) => {
   }
 });
 
+// UPDATE PRODUCT
 router.put('/products/:id', async (req, res, next) => {
   try {
     const id = z.string().uuid().safeParse(req.params.id);
@@ -123,6 +192,7 @@ router.put('/products/:id', async (req, res, next) => {
 
     res.json({
       success: true,
+      message: 'Product updated successfully',
       product: result.rows[0]
     });
   } catch (error) {
@@ -130,6 +200,7 @@ router.put('/products/:id', async (req, res, next) => {
   }
 });
 
+// SOFT DELETE PRODUCT
 router.delete('/products/:id', async (req, res, next) => {
   try {
     const id = z.string().uuid().safeParse(req.params.id);
@@ -143,8 +214,10 @@ router.delete('/products/:id', async (req, res, next) => {
 
     const result = await query(
       `UPDATE products
-       SET is_active = FALSE, updated_at = NOW()
+       SET is_active = FALSE,
+           updated_at = NOW()
        WHERE id = $1
+         AND is_active = TRUE
        RETURNING id`,
       [id.data]
     );
@@ -165,18 +238,49 @@ router.delete('/products/:id', async (req, res, next) => {
   }
 });
 
+// GET ALL ORDERS
 router.get('/orders', async (req, res, next) => {
   try {
+    const page = Math.max(
+      1,
+      Math.floor(Number(req.query.page) || 1)
+    );
+
+    const limit = Math.min(
+      50,
+      Math.max(1, Math.floor(Number(req.query.limit) || 20))
+    );
+
+    const offset = (page - 1) * limit;
+
+    const countResult = await query(
+      `SELECT COUNT(*)::int AS total
+       FROM orders`
+    );
+
     const result = await query(
-      `SELECT o.*, u.name AS customer_name, u.phone
+      `SELECT
+         o.*,
+         u.name AS customer_name,
+         u.email AS customer_email,
+         u.phone AS customer_phone
        FROM orders o
        JOIN users u ON u.id = o.user_id
        ORDER BY o.created_at DESC
-       LIMIT 100`
+       LIMIT $1 OFFSET $2`,
+      [limit, offset]
     );
+
+    const total = countResult.rows[0].total;
 
     res.json({
       success: true,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit)
+      },
       orders: result.rows
     });
   } catch (error) {
@@ -184,9 +288,11 @@ router.get('/orders', async (req, res, next) => {
   }
 });
 
+// UPDATE ORDER STATUS
 router.patch('/orders/:id/status', async (req, res, next) => {
   try {
     const id = z.string().uuid().safeParse(req.params.id);
+
     const status = z.enum([
       'pending',
       'confirmed',
@@ -220,7 +326,34 @@ router.patch('/orders/:id/status', async (req, res, next) => {
 
     res.json({
       success: true,
+      message: 'Order status updated successfully',
       order: result.rows[0]
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET ALL CUSTOMERS
+router.get('/customers', async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT
+         id,
+         name,
+         email,
+         phone,
+         created_at
+       FROM users
+       WHERE role = 'customer'
+       ORDER BY created_at DESC
+       LIMIT 100`
+    );
+
+    res.json({
+      success: true,
+      count: result.rows.length,
+      customers: result.rows
     });
   } catch (error) {
     next(error);
