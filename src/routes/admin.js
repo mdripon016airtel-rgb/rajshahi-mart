@@ -1,7 +1,7 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from '../config/database.js';
+import { getClient, query } from '../config/database.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
@@ -19,7 +19,7 @@ const productSchema = z.object({
   imageUrl: z.string().url().nullable().optional()
 });
 
-// DASHBOARD STATISTICS
+// DASHBOARD
 router.get('/dashboard', async (req, res, next) => {
   try {
     const result = await query(`
@@ -34,7 +34,8 @@ router.get('/dashboard', async (req, res, next) => {
 
         (SELECT COALESCE(SUM(total_amount), 0)
          FROM orders
-         WHERE payment_status = 'paid') AS revenue,
+         WHERE payment_status = 'paid'
+           AND order_status != 'cancelled') AS revenue,
 
         (SELECT COUNT(*) FROM orders
          WHERE order_status = 'pending') AS pending_orders
@@ -52,21 +53,12 @@ router.get('/dashboard', async (req, res, next) => {
 // GET ALL PRODUCTS
 router.get('/products', async (req, res, next) => {
   try {
-    const page = Math.max(
-      1,
-      Math.floor(Number(req.query.page) || 1)
-    );
-
-    const limit = Math.min(
-      50,
-      Math.max(1, Math.floor(Number(req.query.limit) || 20))
-    );
-
+    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)));
     const offset = (page - 1) * limit;
 
     const countResult = await query(
-      `SELECT COUNT(*)::int AS total
-       FROM products`
+      'SELECT COUNT(*)::int AS total FROM products'
     );
 
     const result = await query(
@@ -111,16 +103,8 @@ router.post('/products', async (req, res, next) => {
 
     const result = await query(
       `INSERT INTO products
-       (
-         name,
-         description,
-         price,
-         compare_price,
-         stock,
-         category_id,
-         image_url,
-         is_active
-       )
+       (name, description, price, compare_price, stock,
+        category_id, image_url, is_active)
        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
        RETURNING *`,
       [
@@ -216,8 +200,7 @@ router.delete('/products/:id', async (req, res, next) => {
       `UPDATE products
        SET is_active = FALSE,
            updated_at = NOW()
-       WHERE id = $1
-         AND is_active = TRUE
+       WHERE id = $1 AND is_active = TRUE
        RETURNING id`,
       [id.data]
     );
@@ -241,21 +224,12 @@ router.delete('/products/:id', async (req, res, next) => {
 // GET ALL ORDERS
 router.get('/orders', async (req, res, next) => {
   try {
-    const page = Math.max(
-      1,
-      Math.floor(Number(req.query.page) || 1)
-    );
-
-    const limit = Math.min(
-      50,
-      Math.max(1, Math.floor(Number(req.query.limit) || 20))
-    );
-
+    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)));
     const offset = (page - 1) * limit;
 
     const countResult = await query(
-      `SELECT COUNT(*)::int AS total
-       FROM orders`
+      'SELECT COUNT(*)::int AS total FROM orders'
     );
 
     const result = await query(
@@ -290,6 +264,9 @@ router.get('/orders', async (req, res, next) => {
 
 // UPDATE ORDER STATUS
 router.patch('/orders/:id/status', async (req, res, next) => {
+  let client;
+  let transactionStarted = false;
+
   try {
     const id = z.string().uuid().safeParse(req.params.id);
 
@@ -309,28 +286,93 @@ router.patch('/orders/:id/status', async (req, res, next) => {
       });
     }
 
-    const result = await query(
+    client = await getClient();
+
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const orderResult = await client.query(
+      `SELECT id, order_status
+       FROM orders
+       WHERE id = $1
+       FOR UPDATE`,
+      [id.data]
+    );
+
+    if (!orderResult.rows.length) {
+      const error = new Error('Order not found');
+      error.status = 404;
+      throw error;
+    }
+
+    const oldStatus = orderResult.rows[0].order_status;
+    const newStatus = status.data;
+
+    if (oldStatus === 'cancelled' && newStatus !== 'cancelled') {
+      const error = new Error(
+        'Cancelled orders cannot be reopened'
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    if (oldStatus === 'delivered' && newStatus !== 'delivered') {
+      const error = new Error(
+        'Delivered orders cannot be changed'
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    // RESTORE STOCK ONLY ON FIRST CANCELLATION
+    if (oldStatus !== 'cancelled' && newStatus === 'cancelled') {
+      const itemsResult = await client.query(
+        `SELECT product_id, quantity
+         FROM order_items
+         WHERE order_id = $1
+         ORDER BY product_id`,
+        [id.data]
+      );
+
+      for (const item of itemsResult.rows) {
+        if (!item.product_id) continue;
+
+        await client.query(
+          `UPDATE products
+           SET stock = stock + $1,
+               updated_at = NOW()
+           WHERE id = $2`,
+          [item.quantity, item.product_id]
+        );
+      }
+    }
+
+    const result = await client.query(
       `UPDATE orders
        SET order_status = $1
        WHERE id = $2
        RETURNING id, order_status`,
-      [status.data, id.data]
+      [newStatus, id.data]
     );
 
-    if (!result.rows.length) {
-      return res.status(404).json({
-        success: false,
-        message: 'Order not found'
-      });
-    }
+    await client.query('COMMIT');
+    transactionStarted = false;
 
     res.json({
       success: true,
       message: 'Order status updated successfully',
       order: result.rows[0]
     });
+
   } catch (error) {
+    if (client && transactionStarted) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+
     next(error);
+
+  } finally {
+    client?.release();
   }
 });
 
@@ -338,12 +380,7 @@ router.patch('/orders/:id/status', async (req, res, next) => {
 router.get('/customers', async (req, res, next) => {
   try {
     const result = await query(
-      `SELECT
-         id,
-         name,
-         email,
-         phone,
-         created_at
+      `SELECT id, name, email, phone, created_at
        FROM users
        WHERE role = 'customer'
        ORDER BY created_at DESC
