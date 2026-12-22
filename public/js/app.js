@@ -3,6 +3,7 @@ const API = '/api';
 
 let products = [];
 let categories = [];
+
 let paginationData = {
   page: 1,
   totalPages: 0,
@@ -211,9 +212,7 @@ function renderPagination() {
       Previous
     </button>
 
-    <span>
-      Page ${page} of ${totalPages}
-    </span>
+    <span>Page ${page} of ${totalPages}</span>
 
     <button
       id="nextPage"
@@ -271,6 +270,7 @@ function addToCart(id) {
   saveCart();
 }
 
+// SHOW CART
 function renderCart() {
   const container = document.getElementById('cartItems');
   const count = document.getElementById('cartCount');
@@ -327,6 +327,7 @@ document.getElementById('loginForm').addEventListener('submit', async event => {
 
     message.textContent = `Welcome, ${data.user.name}!`;
     event.target.reset();
+
   } catch (error) {
     message.textContent = error.message;
   }
@@ -353,6 +354,7 @@ document.getElementById('registerForm').addEventListener('submit', async event =
 
     message.textContent = 'Registration successful!';
     event.target.reset();
+
   } catch (error) {
     message.textContent = error.message;
   }
