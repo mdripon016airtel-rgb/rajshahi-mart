@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Rajshahi-Mart | Online Shopping Bangladesh</title>
+
+  <meta name="description"
+    content="Rajshahi-Mart - Shop groceries, fruits and daily essentials online in Bangladesh.">
+
+  <meta name="theme-color" content="#146c43">
+
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+  <header class="header">
+    <div class="container header-content">
+
+      <a href="/" class="logo">
+        <span>Rajshahi</span>-Mart
+      </a>
+
+      <button class="menu-btn" id="menuBtn" aria-label="Menu">
+        ☰
+      </button>
+
+      <div class="search-box">
+        <input
+          type="search"
+          id="searchInput"
+          placeholder="পণ্য খুঁজুন..."
+        >
+        <button id="searchBtn">Search</button>
+      </div>
+
+      <div class="header-actions">
+        <a href="#account">Account</a>
+        <a href="#cart">Cart (<span id="cartCount">0</span>)</a>
+      </div>
+
+    </div>
+  </header>
+
+  <main>
+
+    <section class="hero container">
+      <div class="hero-content">
+        <p class="eyebrow">Welcome to Rajshahi-Mart</p>
+        <h1>আপনার প্রয়োজনীয় সবকিছু এক জায়গায়</h1>
+        <p>সহজ অনলাইন শপিং, নির্ভরযোগ্য সেবা।</p>
+        <a href="#products" class="primary-btn">Shop Now</a>
+      </div>
+    </section>
+
+    <section class="container section">
+      <div class="section-heading">
+        <h2>Shop by Category</h2>
+      </div>
+
+      <div class="category-grid" id="categoryList">
+        <button class="category-card" data-category="">
+          All Products
+        </button>
+      </div>
+    </section>
+
+    <section class="container section" id="products">
+      <div class="section-heading">
+        <h2>Our Products</h2>
+        <select id="sortSelect" aria-label="Sort products">
+          <option value="newest">Newest</option>
+          <option value="price-low">Price: Low to High</option>
+          <option value="price-high">Price: High to Low</option>
+        </select>
+      </div>
+
+      <div class="product-grid" id="productList">
+        <p>পণ্য লোড হচ্ছে...</p>
+      </div>
+
+      <div id="pagination" class="pagination"></div>
+    </section>
+
+    <section class="container section" id="cart">
+      <h2>Shopping Cart</h2>
+      <div id="cartItems">
+        <p>তোমার Cart এখন খালি।</p>
+      </div>
+      <p>Subtotal: ৳<span id="cartTotal">0.00</span></p>
+      <button class="primary-btn" id="checkoutBtn">
+        Checkout
+      </button>
+    </section>
+
+    <section class="container section" id="account">
+      <h2>Customer Account</h2>
+
+      <div class="account-box">
+        <h3>Login</h3>
+
+        <form id="loginForm">
+          <input
+            type="email"
+            id="loginEmail"
+            placeholder="Email"
+            required
+          >
+
+          <input
+            type="password"
+            id="loginPassword"
+            placeholder="Password"
+            required
+          >
+
+          <button type="submit" class="primary-btn">
+            Login
+          </button>
+        </form>
+
+        <hr>
+
+        <h3>Create Account</h3>
+
+        <form id="registerForm">
+          <input
+            type="text"
+            id="registerName"
+            placeholder="Full Name"
+            required
+          >
+
+          <input
+            type="email"
+            id="registerEmail"
+            placeholder="Email"
+            required
+          >
+
+          <input
+            type="tel"
+            id="registerPhone"
+            placeholder="Phone Number"
+            required
+          >
+
+          <input
+            type="password"
+            id="registerPassword"
+            placeholder="Password (8 characters minimum)"
+            minlength="8"
+            required
+          >
+
+          <button type="submit" class="primary-btn">
+            Register
+          </button>
+        </form>
+
+        <p id="accountMessage" role="status"></p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <h3>Rajshahi-Mart</h3>
+      <p>Online Shopping Platform | Bangladesh</p>
+      <p>© <span id="currentYear"></span> Rajshahi-Mart</p>
+    </div>
+  </footer>
+
+  <nav class="bottom-nav">
+    <a href="/">Home</a>
+    <a href="#products">Products</a>
+    <a href="#cart">Cart</a>
+    <a href="#account">Account</a>
+  </nav>
+
+  <script src="/js/app.js" defer></script>
+
+</body>
+</html>
