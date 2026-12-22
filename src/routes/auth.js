@@ -41,6 +41,8 @@ const loginSchema = z.object({
 });
 
 // CREATE JWT TOKEN
+
+
 function createToken(user) {
   if (!process.env.JWT_SECRET) {
     throw new Error('JWT_SECRET is not configured');
@@ -54,10 +56,8 @@ function createToken(user) {
     },
     process.env.JWT_SECRET,
     {
-      {
-  expiresIn: '7d',
-  algorithm: 'HS256'
-    }
+      expiresIn: '7d',
+      algorithm: 'HS256'
     }
   );
 }
