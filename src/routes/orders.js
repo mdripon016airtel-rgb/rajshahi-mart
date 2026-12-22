@@ -21,6 +21,12 @@ const orderSchema = z.object({
 
 router.use(requireAuth);
 
+function createOrderError(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 // CREATE ORDER
 router.post('/', async (req, res, next) => {
   const parsed = orderSchema.safeParse(req.body);
@@ -52,10 +58,9 @@ router.post('/', async (req, res, next) => {
       const newQuantity = oldQuantity + item.quantity;
 
       if (newQuantity > 100) {
-        return res.status(400).json({
-          success: false,
-          message: 'Maximum quantity per product is 100'
-        });
+        throw createOrderError(
+          'Maximum quantity per product is 100'
+        );
       }
 
       quantities.set(item.productId, newQuantity);
@@ -75,10 +80,9 @@ router.post('/', async (req, res, next) => {
     );
 
     if (productsResult.rows.length !== productIds.length) {
-      return res.status(400).json({
-        success: false,
-        message: 'One or more products are unavailable'
-      });
+      throw createOrderError(
+        'One or more products are unavailable'
+      );
     }
 
     let totalCents = 0n;
@@ -90,17 +94,21 @@ router.post('/', async (req, res, next) => {
       const stock = Number(product.stock);
 
       if (!Number.isSafeInteger(stock) || stock < quantity) {
-        return res.status(400).json({
-          success: false,
-          message: `${product.name} has insufficient stock`
-        });
+        throw createOrderError(
+          `${product.name} has insufficient stock`
+        );
       }
 
       const price = String(product.price);
       const [whole, fraction = ''] = price.split('.');
 
-      if (!/^\d+$/.test(whole) || !/^\d{1,2}$/.test(fraction)) {
-        throw new Error('Invalid product price in database');
+      if (
+        !/^\d+$/.test(whole) ||
+        !/^\d{0,2}$/.test(fraction)
+      ) {
+        throw new Error(
+          'Invalid product price in database'
+        );
       }
 
       const priceInCents =
@@ -116,12 +124,8 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    // PREVENT INVALID TOTAL
     if (totalCents <= 0n) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid order total'
-      });
+      throw createOrderError('Invalid order total');
     }
 
     const total = `${totalCents / 100n}.${String(
@@ -157,7 +161,7 @@ router.post('/', async (req, res, next) => {
 
     const order = orderResult.rows[0];
 
-    // SAVE ORDER ITEMS AND UPDATE STOCK
+    // SAVE ITEMS AND UPDATE STOCK
     for (const item of orderItems) {
       await client.query(
         `INSERT INTO order_items
@@ -205,6 +209,7 @@ router.post('/', async (req, res, next) => {
   } catch (error) {
     if (client && transactionStarted) {
       await client.query('ROLLBACK').catch(() => {});
+      transactionStarted = false;
     }
 
     next(error);
