@@ -1,9 +1,20 @@
+
 import jwt from 'jsonwebtoken';
 
 export function requireAuth(req, res, next) {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret || secret.length < 32) {
+    return res.status(500).json({
+      success: false,
+      message: 'Authentication configuration error'
+    });
+  }
+
   const header = req.headers.authorization;
+
   const token = header?.startsWith('Bearer ')
-    ? header.slice(7)
+    ? header.slice(7).trim()
     : req.cookies?.token;
 
   if (!token) {
@@ -14,10 +25,22 @@ export function requireAuth(req, res, next) {
   }
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET
-    );
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256']
+    });
+
+    if (
+      !decoded ||
+      typeof decoded !== 'object' ||
+      !decoded.id ||
+      !decoded.email ||
+      !['customer', 'admin'].includes(decoded.role)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid login token'
+      });
+    }
 
     req.user = {
       id: decoded.id,
@@ -26,6 +49,7 @@ export function requireAuth(req, res, next) {
     };
 
     next();
+
   } catch {
     return res.status(401).json({
       success: false,
