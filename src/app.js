@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import categoryRoutes from './routes/categories.js';
+import { checkDatabase } from './config/database.js';
 
 import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
@@ -41,11 +42,27 @@ app.use(rateLimit({
 
 app.use(express.static(path.join(rootDir, 'public')));
 
-app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    message: 'Rajshahi-Mart API is running'
-  });
+app.get('/api/health', async (req, res) => {
+  try {
+    await checkDatabase();
+
+    res.status(200).json({
+      success: true,
+      server: 'online',
+      database: 'connected',
+      message: 'Rajshahi-Mart is healthy'
+    });
+
+  } catch (error) {
+    console.error('Health check failed:', error.message);
+
+    res.status(503).json({
+      success: false,
+      server: 'online',
+      database: 'disconnected',
+      message: 'Database connection failed'
+    });
+  }
 });
 
 app.use('/api/auth', authRoutes);
