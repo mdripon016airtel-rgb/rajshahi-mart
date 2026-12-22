@@ -42,13 +42,17 @@ const loginSchema = z.object({
 
 // CREATE JWT TOKEN
 
-
 function createToken(user) {
-  if (!process.env.JWT_SECRET) {
-    throw new Error('JWT_SECRET is not configured');
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret || secret.length < 32) {
+    throw new Error('JWT_SECRET must be at least 32 characters');
   }
 
   return jwt.sign(
+
+
+
     {
       id: user.id,
       email: user.email,
