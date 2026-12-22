@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import { z } from 'zod';
 import { getClient, query } from '../config/database.js';
@@ -20,6 +21,7 @@ const orderSchema = z.object({
 
 router.use(requireAuth);
 
+// CREATE ORDER
 router.post('/', async (req, res, next) => {
   const parsed = orderSchema.safeParse(req.body);
 
@@ -33,22 +35,37 @@ router.post('/', async (req, res, next) => {
 
   const client = await getClient();
 
+  let transactionStarted = false;
+
   try {
     const { items, address, paymentMethod } = parsed.data;
 
     await client.query('BEGIN');
+    transactionStarted = true;
 
+    // COMBINE DUPLICATE PRODUCTS
     const quantities = new Map();
 
     for (const item of items) {
-      quantities.set(
-        item.productId,
-        (quantities.get(item.productId) || 0) + item.quantity
-      );
+      const oldQuantity = quantities.get(item.productId) || 0;
+      const newQuantity = oldQuantity + item.quantity;
+
+      if (newQuantity > 100) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+
+        return res.status(400).json({
+          success: false,
+          message: 'Maximum quantity per product is 100'
+        });
+      }
+
+      quantities.set(item.productId, newQuantity);
     }
 
     const productIds = [...quantities.keys()];
 
+    // LOCK PRODUCTS AND CHECK STOCK
     const productsResult = await client.query(
       `SELECT id, name, price, stock
        FROM products
@@ -61,6 +78,7 @@ router.post('/', async (req, res, next) => {
 
     if (productsResult.rows.length !== productIds.length) {
       await client.query('ROLLBACK');
+      transactionStarted = false;
 
       return res.status(400).json({
         success: false,
@@ -75,12 +93,13 @@ router.post('/', async (req, res, next) => {
       const quantity = quantities.get(product.id);
       const price = Number(product.price);
 
-      if (product.stock < quantity) {
+      if (Number(product.stock) < quantity) {
         await client.query('ROLLBACK');
+        transactionStarted = false;
 
         return res.status(400).json({
           success: false,
-          message: `${product.name} is out of stock`
+          message: `${product.name} has insufficient stock`
         });
       }
 
@@ -88,39 +107,75 @@ router.post('/', async (req, res, next) => {
 
       orderItems.push({
         productId: product.id,
+        name: product.name,
         quantity,
         price
       });
     }
 
+    // CREATE ORDER
     const orderResult = await client.query(
       `INSERT INTO orders
-       (user_id, total_amount, shipping_address,
-        payment_method, payment_status, order_status)
+       (
+         user_id,
+         total_amount,
+         shipping_address,
+         payment_method,
+         payment_status,
+         order_status
+       )
        VALUES ($1, $2, $3, $4, 'pending', 'pending')
-       RETURNING id, total_amount, order_status, payment_status`,
-      [req.user.id, total, address, paymentMethod]
+       RETURNING
+         id,
+         total_amount,
+         payment_method,
+         payment_status,
+         order_status,
+         created_at`,
+      [
+        req.user.id,
+        total,
+        address,
+        paymentMethod
+      ]
     );
 
     const order = orderResult.rows[0];
 
+    // SAVE ORDER ITEMS AND UPDATE STOCK
     for (const item of orderItems) {
       await client.query(
         `INSERT INTO order_items
-         (order_id, product_id, quantity, unit_price)
+         (
+           order_id,
+           product_id,
+           quantity,
+           unit_price
+         )
          VALUES ($1, $2, $3, $4)`,
-        [order.id, item.productId, item.quantity, item.price]
+        [
+          order.id,
+          item.productId,
+          item.quantity,
+          item.price
+        ]
       );
 
       await client.query(
         `UPDATE products
-         SET stock = stock - $1
-         WHERE id = $2`,
-        [item.quantity, item.productId]
+         SET stock = stock - $1,
+             updated_at = NOW()
+         WHERE id = $2
+           AND stock >= $1`,
+        [
+          item.quantity,
+          item.productId
+        ]
       );
     }
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     res.status(201).json({
       success: true,
@@ -129,18 +184,28 @@ router.post('/', async (req, res, next) => {
     });
 
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionStarted) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+
     next(error);
+
   } finally {
     client.release();
   }
 });
 
+// CUSTOMER ORDER HISTORY
 router.get('/my-orders', async (req, res, next) => {
   try {
     const result = await query(
-      `SELECT id, total_amount, payment_method,
-              payment_status, order_status, created_at
+      `SELECT
+         id,
+         total_amount,
+         payment_method,
+         payment_status,
+         order_status,
+         created_at
        FROM orders
        WHERE user_id = $1
        ORDER BY created_at DESC`,
@@ -149,13 +214,16 @@ router.get('/my-orders', async (req, res, next) => {
 
     res.json({
       success: true,
+      count: result.rows.length,
       orders: result.rows
     });
+
   } catch (error) {
     next(error);
   }
 });
 
+// SINGLE ORDER DETAILS
 router.get('/:id', async (req, res, next) => {
   try {
     const parsed = z.string().uuid().safeParse(req.params.id);
@@ -169,26 +237,42 @@ router.get('/:id', async (req, res, next) => {
 
     const result = await query(
       `SELECT
-         o.id, o.total_amount, o.shipping_address,
-         o.payment_method, o.payment_status,
-         o.order_status, o.created_at,
+         o.id,
+         o.total_amount,
+         o.shipping_address,
+         o.payment_method,
+         o.payment_status,
+         o.order_status,
+         o.created_at,
+
          COALESCE(
            json_agg(
              json_build_object(
                'productId', oi.product_id,
-               'productName', p.name,
+               'productName', COALESCE(p.name, 'Deleted Product'),
                'quantity', oi.quantity,
                'price', oi.unit_price
              )
            ) FILTER (WHERE oi.id IS NOT NULL),
-           '[]'
+           '[]'::json
          ) AS items
+
        FROM orders o
-       LEFT JOIN order_items oi ON oi.order_id = o.id
-       LEFT JOIN products p ON p.id = oi.product_id
-       WHERE o.id = $1 AND o.user_id = $2
+
+       LEFT JOIN order_items oi
+         ON oi.order_id = o.id
+
+       LEFT JOIN products p
+         ON p.id = oi.product_id
+
+       WHERE o.id = $1
+         AND o.user_id = $2
+
        GROUP BY o.id`,
-      [parsed.data, req.user.id]
+      [
+        parsed.data,
+        req.user.id
+      ]
     );
 
     if (!result.rows.length) {
@@ -202,6 +286,7 @@ router.get('/:id', async (req, res, next) => {
       success: true,
       order: result.rows[0]
     });
+
   } catch (error) {
     next(error);
   }
