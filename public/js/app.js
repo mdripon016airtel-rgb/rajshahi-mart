@@ -11,53 +11,157 @@ let paginationData = {
   hasPreviousPage: false
 };
 
-let cart = JSON.parse(
-  localStorage.getItem('rajshahi_cart') || '[]'
-);
-
 let currentPage = 1;
 let searchTerm = '';
 let selectedCategory = '';
 let sortMode = 'newest';
+let checkoutInProgress = false;
+let productRequestNumber = 0;
 
-const token = () => localStorage.getItem('rajshahi_token');
+// SAFE LOCAL STORAGE
+function readCart() {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem('rajshahi_cart') || '[]'
+    );
 
-const money = value =>
-  Number(value || 0).toLocaleString('en-BD', {
-    minimumFractionDigits: 2
-  });
+    if (!Array.isArray(saved)) return [];
 
-const escapeHTML = value =>
-  String(value ?? '').replace(/[&<>"']/g, char => ({
+    return saved
+      .filter(item =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        Number.isFinite(Number(item.price)) &&
+        Number(item.price) >= 0 &&
+        Number.isInteger(Number(item.quantity)) &&
+        Number(item.quantity) > 0
+      )
+      .map(item => ({
+        id: item.id,
+        name: item.name,
+        price: Number(item.price),
+        stock: Math.max(0, Number(item.stock) || 0),
+        quantity: Math.min(100, Number(item.quantity))
+      }));
+  } catch {
+    return [];
+  }
+}
+
+let cart = readCart();
+
+function token() {
+  try {
+    return localStorage.getItem('rajshahi_token');
+  } catch {
+    return null;
+  }
+}
+
+function money(value) {
+  const amount = Number(value);
+
+  return (Number.isFinite(amount) ? amount : 0)
+    .toLocaleString('en-BD', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+}
+
+// HTML OUTPUT PROTECTION
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#39;'
   })[char]);
+}
 
+// ALLOW ONLY SAFE IMAGE URLS
+function safeImageURL(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return '';
+  }
+
+  try {
+    const url = new URL(value, window.location.origin);
+
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      return '';
+    }
+
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+// API REQUEST
 async function api(path, options = {}) {
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body ? {
+      'Content-Type': 'application/json'
+    } : {}),
     ...(options.headers || {})
   };
 
-  if (token()) {
-    headers.Authorization = `Bearer ${token()}`;
+  const currentToken = token();
+
+  if (currentToken) {
+    headers.Authorization = `Bearer ${currentToken}`;
   }
 
-  const response = await fetch(`${API}${path}`, {
-    ...options,
-    headers
-  });
+  let response;
+
+  try {
+    response = await fetch(`${API}${path}`, {
+      ...options,
+      headers
+    });
+  } catch {
+    throw new Error(
+      'Server-এর সঙ্গে সংযোগ করা যাচ্ছে না। পরে আবার চেষ্টা করো।'
+    );
+  }
 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || 'Something went wrong');
+    if (
+      response.status === 401 &&
+      currentToken &&
+      !path.startsWith('/auth/login') &&
+      !path.startsWith('/auth/register')
+    ) {
+      localStorage.removeItem('rajshahi_token');
+    }
+
+    const error = new Error(
+      data.message || 'Something went wrong'
+    );
+
+    error.status = response.status;
+    throw error;
   }
 
   return data;
+}
+
+// SAVE CART
+function saveCart() {
+  try {
+    localStorage.setItem(
+      'rajshahi_cart',
+      JSON.stringify(cart)
+    );
+  } catch {
+    alert('Cart সংরক্ষণ করা যায়নি। ফোনের Storage পরীক্ষা করো।');
+  }
+
+  renderCart();
 }
 
 // LOAD CATEGORIES
@@ -66,14 +170,20 @@ async function loadCategories() {
 
   try {
     const data = await api('/categories');
-    categories = data.categories || [];
+
+    categories = Array.isArray(data.categories)
+      ? data.categories
+      : [];
+
     renderCategories();
+
   } catch (error) {
-    list.innerHTML = `<p>${escapeHTML(error.message)}</p>`;
+    list.innerHTML =
+      `<p>${escapeHTML(error.message)}</p>`;
   }
 }
 
-// SHOW CATEGORIES
+// RENDER CATEGORIES
 function renderCategories() {
   const list = document.getElementById('categoryList');
 
@@ -98,25 +208,49 @@ function renderCategories() {
   `;
 }
 
+// UPDATE CART WITH LATEST PRODUCT DATA
+function updateCartStock() {
+  for (const product of products) {
+    const item = cart.find(
+      cartItem => cartItem.id === product.id
+    );
+
+    if (item) {
+      item.stock = Math.max(0, Number(product.stock) || 0);
+      item.price = Math.max(0, Number(product.price) || 0);
+      item.name = product.name;
+    }
+  }
+
+  saveCart();
+}
+
 // LOAD PRODUCTS
 async function loadProducts() {
   const list = document.getElementById('productList');
   const pagination = document.getElementById('pagination');
+
+  const requestNumber = ++productRequestNumber;
 
   list.innerHTML = '<p>পণ্য লোড হচ্ছে...</p>';
   pagination.innerHTML = '';
 
   try {
     const params = new URLSearchParams({
-      page: currentPage,
-      limit: 12,
+      page: String(currentPage),
+      limit: '12',
       search: searchTerm,
       category: selectedCategory
     });
 
     const data = await api(`/products?${params}`);
 
-    products = data.products || [];
+    // IGNORE OLD REQUEST RESULTS
+    if (requestNumber !== productRequestNumber) return;
+
+    products = Array.isArray(data.products)
+      ? data.products
+      : [];
 
     paginationData = data.pagination || {
       page: currentPage,
@@ -125,26 +259,36 @@ async function loadProducts() {
       hasPreviousPage: false
     };
 
-    currentPage = paginationData.page;
+    currentPage = paginationData.page || 1;
 
+    updateCartStock();
     renderProducts();
     renderPagination();
 
   } catch (error) {
-    list.innerHTML = `<p>${escapeHTML(error.message)}</p>`;
+    if (requestNumber !== productRequestNumber) return;
+
+    list.innerHTML =
+      `<p>${escapeHTML(error.message)}</p>`;
   }
 }
 
-// SHOW PRODUCTS
+// RENDER PRODUCTS
 function renderProducts() {
   const list = document.getElementById('productList');
 
   let items = [...products];
 
   if (sortMode === 'price-low') {
-    items.sort((a, b) => Number(a.price) - Number(b.price));
-  } else if (sortMode === 'price-high') {
-    items.sort((a, b) => Number(b.price) - Number(a.price));
+    items.sort(
+      (a, b) => Number(a.price) - Number(b.price)
+    );
+  }
+
+  if (sortMode === 'price-high') {
+    items.sort(
+      (a, b) => Number(b.price) - Number(a.price)
+    );
   }
 
   if (!items.length) {
@@ -153,44 +297,55 @@ function renderProducts() {
   }
 
   list.innerHTML = items.map(product => {
-    const image = product.image_url || '';
+    const image = safeImageURL(product.image_url);
+    const stock = Math.max(0, Number(product.stock) || 0);
 
     return `
       <article class="product-card">
+
         ${image ? `
           <img
             src="${escapeHTML(image)}"
             alt="${escapeHTML(product.name)}"
             loading="lazy"
-            onerror="this.style.display='none'"
+            class="product-image"
           >
         ` : ''}
 
         <div class="product-info">
+
           <h3>${escapeHTML(product.name)}</h3>
 
           <p class="product-price">
             ৳${money(product.price)}
           </p>
 
-          <p>
-            ${Number(product.stock) > 0
-              ? 'In Stock'
-              : 'Sold Out'}
+          <p class="stock-status">
+            ${stock > 0 ? 'In Stock' : 'Sold Out'}
           </p>
 
           <button
+            type="button"
             class="primary-btn add-cart"
             data-id="${escapeHTML(product.id)}"
-            ${Number(product.stock) <= 0 ? 'disabled' : ''}
+            ${stock <= 0 ? 'disabled' : ''}
           >
             Add to Cart
           </button>
+
         </div>
       </article>
     `;
   }).join('');
 }
+
+// HIDE BROKEN PRODUCT IMAGES
+document.getElementById('productList')
+  .addEventListener('error', event => {
+    if (event.target.matches('img')) {
+      event.target.style.display = 'none';
+    }
+  }, true);
 
 // PAGINATION
 function renderPagination() {
@@ -199,13 +354,14 @@ function renderPagination() {
   const page = paginationData.page;
   const totalPages = paginationData.totalPages;
 
-  if (totalPages <= 1) {
+  if (!totalPages || totalPages <= 1) {
     pagination.innerHTML = '';
     return;
   }
 
   pagination.innerHTML = `
     <button
+      type="button"
       id="previousPage"
       ${!paginationData.hasPreviousPage ? 'disabled' : ''}
     >
@@ -215,6 +371,7 @@ function renderPagination() {
     <span>Page ${page} of ${totalPages}</span>
 
     <button
+      type="button"
       id="nextPage"
       ${!paginationData.hasNextPage ? 'disabled' : ''}
     >
@@ -237,32 +394,38 @@ function renderPagination() {
   };
 }
 
-// CART
-function saveCart() {
-  localStorage.setItem('rajshahi_cart', JSON.stringify(cart));
-  renderCart();
-}
-
+// ADD TO CART
 function addToCart(id) {
   const product = products.find(item => item.id === id);
 
   if (!product) return;
 
+  const stock = Math.max(0, Number(product.stock) || 0);
+
+  if (stock <= 0) {
+    alert('এই পণ্যটি এখন Stock-এ নেই।');
+    return;
+  }
+
   const existing = cart.find(item => item.id === id);
 
   if (existing) {
-    if (existing.quantity >= Number(product.stock)) {
+    if (existing.quantity >= stock) {
       alert('Available stock limit reached');
       return;
     }
 
     existing.quantity++;
+    existing.stock = stock;
+    existing.price = Number(product.price);
+    existing.name = product.name;
+
   } else {
     cart.push({
       id: product.id,
       name: product.name,
       price: Number(product.price),
-      stock: Number(product.stock),
+      stock,
       quantity: 1
     });
   }
@@ -270,22 +433,32 @@ function addToCart(id) {
   saveCart();
 }
 
-// SHOW CART
+// RENDER CART
 function renderCart() {
   const container = document.getElementById('cartItems');
   const count = document.getElementById('cartCount');
   const totalElement = document.getElementById('cartTotal');
+  const checkoutButton = document.getElementById('checkoutBtn');
 
   const totalQuantity = cart.reduce(
-    (sum, item) => sum + item.quantity, 0
+    (sum, item) => sum + item.quantity,
+    0
   );
 
   const total = cart.reduce(
-    (sum, item) => sum + item.price * item.quantity, 0
+    (sum, item) => sum + item.price * item.quantity,
+    0
   );
 
   count.textContent = totalQuantity;
   totalElement.textContent = money(total);
+
+  const invalidStock = cart.some(
+    item => item.quantity > item.stock
+  );
+
+  checkoutButton.disabled =
+    checkoutInProgress || !cart.length || invalidStock;
 
   if (!cart.length) {
     container.innerHTML = '<p>তোমার Cart এখন খালি।</p>';
@@ -294,198 +467,313 @@ function renderCart() {
 
   container.innerHTML = cart.map(item => `
     <div class="cart-row">
-      <div>
-        <strong>${escapeHTML(item.name)}</strong>
-        <p>৳${money(item.price)} × ${item.quantity}</p>
-      </div>
 
       <div>
-        <button data-action="minus" data-id="${escapeHTML(item.id)}">−</button>
-        <button data-action="plus" data-id="${escapeHTML(item.id)}">+</button>
-        <button data-action="remove" data-id="${escapeHTML(item.id)}">Remove</button>
+        <strong>${escapeHTML(item.name)}</strong>
+
+        <p>
+          ৳${money(item.price)} × ${item.quantity}
+        </p>
+
+        ${item.quantity > item.stock ? `
+          <p class="cart-warning">
+            Stock পর্যাপ্ত নেই। পণ্যের পরিমাণ কমাও।
+          </p>
+        ` : ''}
+      </div>
+
+      <div class="cart-controls">
+
+        <button
+          type="button"
+          data-action="minus"
+          data-id="${escapeHTML(item.id)}"
+          aria-label="Decrease quantity"
+        >
+          −
+        </button>
+
+        <button
+          type="button"
+          data-action="plus"
+          data-id="${escapeHTML(item.id)}"
+          aria-label="Increase quantity"
+          ${item.quantity >= item.stock ? 'disabled' : ''}
+        >
+          +
+        </button>
+
+        <button
+          type="button"
+          data-action="remove"
+          data-id="${escapeHTML(item.id)}"
+        >
+          Remove
+        </button>
+
       </div>
     </div>
   `).join('');
 }
 
-// LOGIN
-document.getElementById('loginForm').addEventListener('submit', async event => {
+// LOGIN AND REGISTRATION
+async function handleAccountSubmit(event, type) {
   event.preventDefault();
 
+  const form = event.target;
   const message = document.getElementById('accountMessage');
+  const submitButton = form.querySelector('button[type="submit"]');
+
+  submitButton.disabled = true;
+  message.textContent = 'অপেক্ষা করো...';
 
   try {
-    const data = await api('/auth/login', {
+    const body = type === 'login'
+      ? {
+          email: document.getElementById('loginEmail').value.trim(),
+          password: document.getElementById('loginPassword').value
+        }
+      : {
+          name: document.getElementById('registerName').value.trim(),
+          email: document.getElementById('registerEmail').value.trim(),
+          phone: document.getElementById('registerPhone').value.trim(),
+          password: document.getElementById('registerPassword').value
+        };
+
+    const data = await api(`/auth/${type}`, {
       method: 'POST',
-      body: JSON.stringify({
-        email: document.getElementById('loginEmail').value,
-        password: document.getElementById('loginPassword').value
-      })
+      body: JSON.stringify(body)
     });
+
+    if (!data.token || !data.user) {
+      throw new Error('Server থেকে সঠিক Login তথ্য পাওয়া যায়নি।');
+    }
 
     localStorage.setItem('rajshahi_token', data.token);
 
-    message.textContent = `Welcome, ${data.user.name}!`;
-    event.target.reset();
+    message.textContent =
+      `Welcome, ${data.user.name}!`;
+
+    form.reset();
 
   } catch (error) {
     message.textContent = error.message;
+
+  } finally {
+    submitButton.disabled = false;
   }
-});
+}
 
-// REGISTRATION
-document.getElementById('registerForm').addEventListener('submit', async event => {
-  event.preventDefault();
+// LOGIN EVENT
+document.getElementById('loginForm')
+  .addEventListener('submit', event => {
+    handleAccountSubmit(event, 'login');
+  });
 
-  const message = document.getElementById('accountMessage');
-
-  try {
-    const data = await api('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: document.getElementById('registerName').value,
-        email: document.getElementById('registerEmail').value,
-        phone: document.getElementById('registerPhone').value,
-        password: document.getElementById('registerPassword').value
-      })
-    });
-
-    localStorage.setItem('rajshahi_token', data.token);
-
-    message.textContent = 'Registration successful!';
-    event.target.reset();
-
-  } catch (error) {
-    message.textContent = error.message;
-  }
-});
+// REGISTRATION EVENT
+document.getElementById('registerForm')
+  .addEventListener('submit', event => {
+    handleAccountSubmit(event, 'register');
+  });
 
 // CHECKOUT
-document.getElementById('checkoutBtn').addEventListener('click', async () => {
-  if (!token()) {
-    alert('Please login before checkout.');
-    location.hash = 'account';
-    return;
-  }
+document.getElementById('checkoutBtn')
+  .addEventListener('click', async () => {
 
-  if (!cart.length) {
-    alert('Your cart is empty.');
-    return;
-  }
+    if (checkoutInProgress) return;
 
-  const address = prompt('Enter your full delivery address:');
+    if (!token()) {
+      alert('Checkout করার আগে Login করো।');
+      location.hash = 'account';
+      return;
+    }
 
-  if (!address || address.trim().length < 10) {
-    alert('Please enter a valid delivery address.');
-    return;
-  }
+    if (!cart.length) {
+      alert('Your cart is empty.');
+      return;
+    }
 
-  const paymentMethod = prompt(
-    'Payment method লিখুন: cod, bkash অথবা nagad',
-    'cod'
-  );
+    if (cart.some(item => item.quantity > item.stock)) {
+      alert('Cart-এর কিছু পণ্যের Stock পর্যাপ্ত নেই।');
+      return;
+    }
 
-  if (!['cod', 'bkash', 'nagad'].includes(paymentMethod)) {
-    alert('Invalid payment method.');
-    return;
-  }
+    const address = prompt(
+      'তোমার সম্পূর্ণ Delivery Address লিখো:'
+    );
 
-  try {
-    const data = await api('/orders', {
-      method: 'POST',
-      body: JSON.stringify({
-        address: address.trim(),
-        paymentMethod,
-        items: cart.map(item => ({
-          productId: item.id,
-          quantity: item.quantity
-        }))
-      })
-    });
+    if (!address || address.trim().length < 10) {
+      alert('সঠিক Delivery Address লিখো।');
+      return;
+    }
 
-    cart = [];
-    saveCart();
+    const paymentMethod = prompt(
+      'Payment method লিখো: cod, bkash অথবা nagad',
+      'cod'
+    );
 
-    alert(`Order successful! Order ID: ${data.order.id}`);
-    loadProducts();
+    if (!paymentMethod) return;
 
-  } catch (error) {
-    alert(error.message);
-  }
-});
+    const selectedPayment = paymentMethod.trim().toLowerCase();
+
+    if (!['cod', 'bkash', 'nagad'].includes(selectedPayment)) {
+      alert('Invalid payment method.');
+      return;
+    }
+
+    const checkoutButton = document.getElementById('checkoutBtn');
+
+    checkoutInProgress = true;
+    renderCart();
+
+    try {
+      const data = await api('/orders', {
+        method: 'POST',
+
+        body: JSON.stringify({
+          address: address.trim(),
+          paymentMethod: selectedPayment,
+
+          items: cart.map(item => ({
+            productId: item.id,
+            quantity: item.quantity
+          }))
+        })
+      });
+
+      cart = [];
+      saveCart();
+
+      alert(
+        `Order successful!\nOrder ID: ${data.order.id}`
+      );
+
+      currentPage = 1;
+      await loadProducts();
+
+    } catch (error) {
+      alert(error.message);
+
+    } finally {
+      checkoutInProgress = false;
+      renderCart();
+    }
+  });
 
 // PRODUCT EVENTS
-document.getElementById('productList').addEventListener('click', event => {
-  const button = event.target.closest('.add-cart');
+document.getElementById('productList')
+  .addEventListener('click', event => {
 
-  if (button) {
-    addToCart(button.dataset.id);
-  }
-});
+    const button = event.target.closest('.add-cart');
+
+    if (button && !button.disabled) {
+      addToCart(button.dataset.id);
+    }
+  });
 
 // CART EVENTS
-document.getElementById('cartItems').addEventListener('click', event => {
-  const button = event.target.closest('button[data-action]');
+document.getElementById('cartItems')
+  .addEventListener('click', event => {
 
-  if (!button) return;
+    const button = event.target.closest('button[data-action]');
 
-  const item = cart.find(item => item.id === button.dataset.id);
+    if (!button) return;
 
-  if (!item) return;
+    const item = cart.find(
+      cartItem => cartItem.id === button.dataset.id
+    );
 
-  if (button.dataset.action === 'plus') {
-    if (item.quantity < item.stock) {
-      item.quantity++;
-    } else {
-      alert('Available stock limit reached');
+    if (!item) return;
+
+    const action = button.dataset.action;
+
+    if (action === 'plus') {
+      if (item.quantity < item.stock) {
+        item.quantity++;
+      } else {
+        alert('Available stock limit reached');
+      }
     }
-  }
 
-  if (button.dataset.action === 'minus') {
-    item.quantity--;
+    if (action === 'minus') {
+      item.quantity--;
 
-    if (item.quantity <= 0) {
-      cart = cart.filter(i => i.id !== item.id);
+      if (item.quantity <= 0) {
+        cart = cart.filter(
+          cartItem => cartItem.id !== item.id
+        );
+      }
     }
-  }
 
-  if (button.dataset.action === 'remove') {
-    cart = cart.filter(i => i.id !== item.id);
-  }
+    if (action === 'remove') {
+      cart = cart.filter(
+        cartItem => cartItem.id !== item.id
+      );
+    }
 
-  saveCart();
-});
+    saveCart();
+  });
 
 // SEARCH
-document.getElementById('searchBtn').addEventListener('click', () => {
-  searchTerm = document.getElementById('searchInput').value.trim();
-  currentPage = 1;
-  loadProducts();
-});
+document.getElementById('searchBtn')
+  .addEventListener('click', () => {
 
-document.getElementById('searchInput').addEventListener('keydown', event => {
-  if (event.key === 'Enter') {
-    document.getElementById('searchBtn').click();
-  }
-});
+    searchTerm = document.getElementById('searchInput').value.trim();
+    currentPage = 1;
+
+    loadProducts();
+  });
+
+// SEARCH USING ENTER
+document.getElementById('searchInput')
+  .addEventListener('keydown', event => {
+
+    if (event.key === 'Enter') {
+      document.getElementById('searchBtn').click();
+    }
+  });
 
 // SORT
-document.getElementById('sortSelect').addEventListener('change', event => {
-  sortMode = event.target.value;
-  renderProducts();
-});
+document.getElementById('sortSelect')
+  .addEventListener('change', event => {
+
+    sortMode = event.target.value;
+    renderProducts();
+  });
 
 // CATEGORY FILTER
-document.getElementById('categoryList').addEventListener('click', event => {
-  const button = event.target.closest('[data-category]');
+document.getElementById('categoryList')
+  .addEventListener('click', event => {
 
-  if (!button) return;
+    const button = event.target.closest('[data-category]');
 
-  selectedCategory = button.dataset.category;
-  currentPage = 1;
+    if (!button) return;
 
-  renderCategories();
-  loadProducts();
+    selectedCategory = button.dataset.category;
+    currentPage = 1;
+
+    renderCategories();
+    loadProducts();
+  });
+
+// MOBILE MENU
+const menuButton = document.getElementById('menuBtn');
+const headerActions = document.querySelector('.header-actions');
+
+if (menuButton && headerActions) {
+  menuButton.addEventListener('click', () => {
+    const isOpen = headerActions.classList.toggle('menu-open');
+
+    menuButton.setAttribute('aria-expanded', String(isOpen));
+  });
+}
+
+// CLOSE MOBILE MENU AFTER NAVIGATION
+document.querySelectorAll('.header-actions a').forEach(link => {
+  link.addEventListener('click', () => {
+    headerActions?.classList.remove('menu-open');
+    menuButton?.setAttribute('aria-expanded', 'false');
+  });
 });
 
 // FOOTER YEAR
