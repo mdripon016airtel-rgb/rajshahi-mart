@@ -3,6 +3,12 @@ const API = '/api';
 
 let products = [];
 let categories = [];
+let paginationData = {
+  page: 1,
+  totalPages: 0,
+  hasNextPage: false,
+  hasPreviousPage: false
+};
 
 let cart = JSON.parse(
   localStorage.getItem('rajshahi_cart') || '[]'
@@ -59,14 +65,10 @@ async function loadCategories() {
 
   try {
     const data = await api('/categories');
-
     categories = data.categories || [];
-
     renderCategories();
   } catch (error) {
-    list.innerHTML = `
-      <p>${escapeHTML(error.message)}</p>
-    `;
+    list.innerHTML = `<p>${escapeHTML(error.message)}</p>`;
   }
 }
 
@@ -98,8 +100,10 @@ function renderCategories() {
 // LOAD PRODUCTS
 async function loadProducts() {
   const list = document.getElementById('productList');
+  const pagination = document.getElementById('pagination');
 
   list.innerHTML = '<p>পণ্য লোড হচ্ছে...</p>';
+  pagination.innerHTML = '';
 
   try {
     const params = new URLSearchParams({
@@ -113,12 +117,20 @@ async function loadProducts() {
 
     products = data.products || [];
 
+    paginationData = data.pagination || {
+      page: currentPage,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPreviousPage: false
+    };
+
+    currentPage = paginationData.page;
+
     renderProducts();
-    renderPagination(data.page || 1);
+    renderPagination();
+
   } catch (error) {
-    list.innerHTML = `
-      <p>${escapeHTML(error.message)}</p>
-    `;
+    list.innerHTML = `<p>${escapeHTML(error.message)}</p>`;
   }
 }
 
@@ -144,12 +156,14 @@ function renderProducts() {
 
     return `
       <article class="product-card">
-        <img
-          src="${escapeHTML(image)}"
-          alt="${escapeHTML(product.name)}"
-          loading="lazy"
-          onerror="this.style.display='none'"
-        >
+        ${image ? `
+          <img
+            src="${escapeHTML(image)}"
+            alt="${escapeHTML(product.name)}"
+            loading="lazy"
+            onerror="this.style.display='none'"
+          >
+        ` : ''}
 
         <div class="product-info">
           <h3>${escapeHTML(product.name)}</h3>
@@ -178,31 +192,49 @@ function renderProducts() {
 }
 
 // PAGINATION
-function renderPagination(page) {
+function renderPagination() {
   const pagination = document.getElementById('pagination');
 
+  const page = paginationData.page;
+  const totalPages = paginationData.totalPages;
+
+  if (totalPages <= 1) {
+    pagination.innerHTML = '';
+    return;
+  }
+
   pagination.innerHTML = `
-    <button id="previousPage" ${page <= 1 ? 'disabled' : ''}>
+    <button
+      id="previousPage"
+      ${!paginationData.hasPreviousPage ? 'disabled' : ''}
+    >
       Previous
     </button>
 
-    <span>Page ${page}</span>
+    <span>
+      Page ${page} of ${totalPages}
+    </span>
 
-    <button id="nextPage">
+    <button
+      id="nextPage"
+      ${!paginationData.hasNextPage ? 'disabled' : ''}
+    >
       Next
     </button>
   `;
 
   document.getElementById('previousPage').onclick = () => {
-    if (currentPage > 1) {
+    if (paginationData.hasPreviousPage) {
       currentPage--;
       loadProducts();
     }
   };
 
   document.getElementById('nextPage').onclick = () => {
-    currentPage++;
-    loadProducts();
+    if (paginationData.hasNextPage) {
+      currentPage++;
+      loadProducts();
+    }
   };
 }
 
@@ -374,6 +406,7 @@ document.getElementById('checkoutBtn').addEventListener('click', async () => {
 
     alert(`Order successful! Order ID: ${data.order.id}`);
     loadProducts();
+
   } catch (error) {
     alert(error.message);
   }
@@ -399,7 +432,11 @@ document.getElementById('cartItems').addEventListener('click', event => {
   if (!item) return;
 
   if (button.dataset.action === 'plus') {
-    if (item.quantity < item.stock) item.quantity++;
+    if (item.quantity < item.stock) {
+      item.quantity++;
+    } else {
+      alert('Available stock limit reached');
+    }
   }
 
   if (button.dataset.action === 'minus') {
