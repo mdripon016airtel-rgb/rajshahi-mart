@@ -5,7 +5,7 @@ import { query } from '../config/database.js';
 
 const router = Router();
 
-// GET ALL PRODUCTS WITH SEARCH, CATEGORY FILTER AND PAGINATION
+// GET PRODUCTS WITH SEARCH, CATEGORY FILTER AND PAGINATION
 router.get('/', async (req, res, next) => {
   try {
     const requestedPage = Number(req.query.page) || 1;
@@ -29,7 +29,6 @@ router.get('/', async (req, res, next) => {
 
     const category = String(req.query.category || '').trim();
 
-    // COUNT TOTAL PRODUCTS
     const countResult = await query(
       `SELECT COUNT(*)::int AS total
        FROM products p
@@ -42,7 +41,6 @@ router.get('/', async (req, res, next) => {
     const totalProducts = countResult.rows[0].total;
     const totalPages = Math.ceil(totalProducts / limit);
 
-    // GET PRODUCTS
     const result = await query(
       `SELECT
          p.id,
@@ -66,7 +64,6 @@ router.get('/', async (req, res, next) => {
 
     res.json({
       success: true,
-
       pagination: {
         page,
         limit,
@@ -75,7 +72,6 @@ router.get('/', async (req, res, next) => {
         hasNextPage: page < totalPages,
         hasPreviousPage: page > 1
       },
-
       products: result.rows
     });
 
