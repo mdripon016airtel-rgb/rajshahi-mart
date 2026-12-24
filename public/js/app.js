@@ -245,7 +245,6 @@ async function loadProducts() {
 
     const data = await api(`/products?${params}`);
 
-    // IGNORE OLD REQUEST RESULTS
     if (requestNumber !== productRequestNumber) return;
 
     products = Array.isArray(data.products)
@@ -516,16 +515,116 @@ function renderCart() {
   `).join('');
 }
 
+// ACCOUNT MESSAGE
+function setAccountMessage(message) {
+  const element = document.getElementById('accountMessage');
+
+  if (element) {
+    element.textContent = message || '';
+  }
+}
+
+// SHOW LOGIN OR REGISTER TAB
+function showAccountTab(tab) {
+  const loginPanel = document.getElementById('loginPanel');
+  const registerPanel = document.getElementById('registerPanel');
+  const profilePanel = document.getElementById('profilePanel');
+  const accountTabs = document.getElementById('accountTabs');
+
+  const loginTab = document.getElementById('loginTab');
+  const registerTab = document.getElementById('registerTab');
+
+  if (!loginPanel || !registerPanel || !profilePanel) {
+    return;
+  }
+
+  loginPanel.hidden = tab !== 'login';
+  registerPanel.hidden = tab !== 'register';
+  profilePanel.hidden = true;
+
+  if (accountTabs) {
+    accountTabs.hidden = false;
+  }
+
+  if (loginTab) {
+    loginTab.setAttribute(
+      'aria-selected',
+      String(tab === 'login')
+    );
+  }
+
+  if (registerTab) {
+    registerTab.setAttribute(
+      'aria-selected',
+      String(tab === 'register')
+    );
+  }
+
+  setAccountMessage('');
+}
+
+// SHOW CUSTOMER PROFILE
+function renderProfile(user) {
+  const loginPanel = document.getElementById('loginPanel');
+  const registerPanel = document.getElementById('registerPanel');
+  const profilePanel = document.getElementById('profilePanel');
+  const accountTabs = document.getElementById('accountTabs');
+
+  if (!user || !profilePanel) return;
+
+  if (loginPanel) loginPanel.hidden = true;
+  if (registerPanel) registerPanel.hidden = true;
+  if (accountTabs) accountTabs.hidden = true;
+
+  profilePanel.hidden = false;
+
+  document.getElementById('profileName').textContent =
+    user.name || 'Customer';
+
+  document.getElementById('profileEmail').textContent =
+    user.email || '';
+
+  document.getElementById('profilePhone').textContent =
+    user.phone || 'Not provided';
+
+  document.getElementById('profileRole').textContent =
+    user.role || 'Customer';
+
+  setAccountMessage(`Welcome, ${user.name || 'Customer'}!`);
+}
+
+// LOAD CURRENT LOGIN SESSION
+async function loadCurrentUser() {
+  if (!token()) {
+    showAccountTab('login');
+    return;
+  }
+
+  try {
+    const data = await api('/auth/me');
+
+    if (!data.user) {
+      throw new Error('Profile তথ্য পাওয়া যায়নি।');
+    }
+
+    renderProfile(data.user);
+
+  } catch (error) {
+    localStorage.removeItem('rajshahi_token');
+    showAccountTab('login');
+    setAccountMessage('Session শেষ হয়েছে। আবার Login করো।');
+  }
+}
+
 // LOGIN AND REGISTRATION
 async function handleAccountSubmit(event, type) {
   event.preventDefault();
 
   const form = event.target;
-  const message = document.getElementById('accountMessage');
   const submitButton = form.querySelector('button[type="submit"]');
 
   submitButton.disabled = true;
-  message.textContent = 'অপেক্ষা করো...';
+  setAccountMessage('অপেক্ষা করো...');
 
   try {
     const body = type === 'login'
@@ -551,17 +650,33 @@ async function handleAccountSubmit(event, type) {
 
     localStorage.setItem('rajshahi_token', data.token);
 
-    message.textContent =
-      `Welcome, ${data.user.name}!`;
-
     form.reset();
 
+    renderProfile(data.user);
+
   } catch (error) {
-    message.textContent = error.message;
+    setAccountMessage(error.message);
 
   } finally {
     submitButton.disabled = false;
   }
+}
+
+// ACCOUNT TAB BUTTONS
+const accountSection = document.getElementById('account');
+
+if (accountSection) {
+  accountSection.addEventListener('click', event => {
+    const button = event.target.closest('[data-account-tab]');
+
+    if (!button) return;
+
+    const tab = button.dataset.accountTab;
+
+    if (tab === 'login' || tab === 'register') {
+      showAccountTab(tab);
+    }
+  });
 }
 
 // LOGIN EVENT
@@ -575,6 +690,22 @@ document.getElementById('registerForm')
   .addEventListener('submit', event => {
     handleAccountSubmit(event, 'register');
   });
+
+// LOGOUT
+const logoutButton = document.getElementById('logoutBtn');
+
+if (logoutButton) {
+  logoutButton.addEventListener('click', () => {
+    localStorage.removeItem('rajshahi_token');
+
+    document.getElementById('loginForm')?.reset();
+    document.getElementById('registerForm')?.reset();
+
+    showAccountTab('login');
+
+    setAccountMessage('তুমি সফলভাবে Logout করেছ।');
+  });
+}
 
 // CHECKOUT
 document.getElementById('checkoutBtn')
@@ -620,8 +751,6 @@ document.getElementById('checkoutBtn')
       alert('Invalid payment method.');
       return;
     }
-
-    const checkoutButton = document.getElementById('checkoutBtn');
 
     checkoutInProgress = true;
     renderCart();
@@ -784,3 +913,4 @@ document.getElementById('currentYear').textContent =
 renderCart();
 loadCategories();
 loadProducts();
+loadCurrentUser();
