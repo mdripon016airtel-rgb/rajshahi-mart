@@ -262,7 +262,8 @@ async function loadProducts() {
 
     updateCartStock();
     renderProducts();
-    renderPagination();
+renderHomeProducts();
+renderPagination();
 
   } catch (error) {
     if (requestNumber !== productRequestNumber) return;
@@ -337,6 +338,17 @@ function renderProducts() {
     `;
   }).join('');
 }
+
+// SHOW PRODUCTS ON HOME PAGE
+function renderHomeProducts() {
+  const homeList = document.getElementById('homeProductList');
+  const productList = document.getElementById('productList');
+
+  if (!homeList || !productList) return;
+
+  homeList.innerHTML = productList.innerHTML;
+}
+
 
 // HIDE BROKEN PRODUCT IMAGES
 document.getElementById('productList')
@@ -793,6 +805,15 @@ document.getElementById('checkoutBtn')
 document.getElementById('productList')
   .addEventListener('click', event => {
 
+    const button = event.target.closest('.add-cart');
+
+    if (button && !button.disabled) {
+      addToCart(button.dataset.id);
+    }
+  });
+// HOME PAGE PRODUCT EVENTS
+document.getElementById('homeProductList')
+  .addEventListener('click', event => {
     const button = event.target.closest('.add-cart');
 
     if (button && !button.disabled) {
