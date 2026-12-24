@@ -462,7 +462,13 @@ function renderCart() {
   );
 
   count.textContent = totalQuantity;
-  totalElement.textContent = money(total);
+totalElement.textContent = money(total);
+
+const bottomCount = document.getElementById('bottomCartCount');
+
+if (bottomCount) {
+  bottomCount.textContent = totalQuantity;
+}
 
   const invalidStock = cart.some(
     item => item.quantity > item.stock
