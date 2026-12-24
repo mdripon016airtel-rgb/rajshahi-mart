@@ -908,8 +908,58 @@ document.querySelectorAll('.header-actions a').forEach(link => {
 // FOOTER YEAR
 document.getElementById('currentYear').textContent =
   new Date().getFullYear();
+// PAGE NAVIGATION
+function showPage(page) {
+  const pages = {
+    home: document.getElementById('homePage'),
+    products: document.getElementById('productsPage'),
+    cart: document.getElementById('cartPage'),
+    account: document.getElementById('accountPage')
+  };
+
+  if (!pages[page]) {
+    page = 'home';
+  }
+
+  Object.entries(pages).forEach(([name, element]) => {
+    if (element) {
+      element.hidden = name !== page;
+    }
+  });
+
+  document.querySelectorAll('.bottom-nav [data-page]').forEach(link => {
+    const active = link.dataset.page === page;
+
+    link.classList.toggle('active', active);
+
+    if (active) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+
+  if (page === 'cart') {
+    renderCart();
+  }
+
+  if (page === 'account') {
+    loadCurrentUser();
+  }
+
+  window.scrollTo(0, 0);
+}
+
+// READ PAGE FROM URL
+function navigateFromHash() {
+  const page = location.hash.replace('#', '') || 'home';
+  showPage(page);
+}
+
+window.addEventListener('hashchange', navigateFromHash);
 
 // INITIAL LOAD
+navigateFromHash();
 renderCart();
 loadCategories();
 loadProducts();
