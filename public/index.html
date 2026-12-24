@@ -17,6 +17,7 @@
 
 <body>
 
+  <!-- HEADER -->
   <header class="header">
     <div class="container header-content">
 
@@ -47,15 +48,20 @@
 
   <main>
 
+    <!-- HERO -->
     <section class="hero container">
       <div class="hero-content">
         <p class="eyebrow">Welcome to Rajshahi-Mart</p>
+
         <h1>আপনার প্রয়োজনীয় সবকিছু এক জায়গায়</h1>
+
         <p>সহজ অনলাইন শপিং, নির্ভরযোগ্য সেবা।</p>
+
         <a href="#products" class="primary-btn">Shop Now</a>
       </div>
     </section>
 
+    <!-- CATEGORIES -->
     <section class="container section">
       <div class="section-heading">
         <h2>Shop by Category</h2>
@@ -68,9 +74,12 @@
       </div>
     </section>
 
+    <!-- PRODUCTS -->
     <section class="container section" id="products">
+
       <div class="section-heading">
         <h2>Our Products</h2>
+
         <select id="sortSelect" aria-label="Sort products">
           <option value="newest">Newest</option>
           <option value="price-low">Price: Low to High</option>
@@ -83,103 +92,253 @@
       </div>
 
       <div id="pagination" class="pagination"></div>
+
     </section>
 
+    <!-- CART -->
     <section class="container section" id="cart">
+
       <h2>Shopping Cart</h2>
+
       <div id="cartItems">
         <p>তোমার Cart এখন খালি।</p>
       </div>
-      <p>Subtotal: ৳<span id="cartTotal">0.00</span></p>
+
+      <p>
+        Subtotal: ৳<span id="cartTotal">0.00</span>
+      </p>
+
       <button class="primary-btn" id="checkoutBtn">
         Checkout
       </button>
+
     </section>
 
+    <!-- CUSTOMER ACCOUNT -->
     <section class="container section" id="account">
-      <h2>Customer Account</h2>
+
+      <div class="section-heading">
+        <h2>My Account</h2>
+      </div>
 
       <div class="account-box">
-        <h3>Login</h3>
 
-        <form id="loginForm">
-          <input
-            type="email"
-            id="loginEmail"
-            placeholder="Email"
-            required
+        <!-- LOGIN / SIGNUP TABS -->
+        <div id="accountTabs" class="account-tabs">
+
+          <button
+            type="button"
+            class="primary-btn"
+            id="loginTab"
+            data-account-tab="login"
+            aria-selected="true"
           >
-
-          <input
-            type="password"
-            id="loginPassword"
-            placeholder="Password"
-            required
-          >
-
-          <button type="submit" class="primary-btn">
             Login
           </button>
-        </form>
 
-        <hr>
-
-        <h3>Create Account</h3>
-
-        <form id="registerForm">
-          <input
-            type="text"
-            id="registerName"
-            placeholder="Full Name"
-            required
+          <button
+            type="button"
+            id="registerTab"
+            data-account-tab="register"
+            aria-selected="false"
           >
-
-          <input
-            type="email"
-            id="registerEmail"
-            placeholder="Email"
-            required
-          >
-
-          <input
-            type="tel"
-            id="registerPhone"
-            placeholder="Phone Number"
-            required
-          >
-
-          <input
-            type="password"
-            id="registerPassword"
-            placeholder="Password (8 characters minimum)"
-            minlength="8"
-            required
-          >
-
-          <button type="submit" class="primary-btn">
-            Register
+            Sign Up
           </button>
-        </form>
 
-        <p id="accountMessage" role="status"></p>
+        </div>
+
+        <!-- LOGIN PANEL -->
+        <div id="loginPanel">
+
+          <h3>Welcome Back!</h3>
+
+          <p>তোমার Account-এ Login করো।</p>
+
+          <form id="loginForm">
+
+            <label for="loginEmail">Email Address</label>
+
+            <input
+              type="email"
+              id="loginEmail"
+              placeholder="Enter your email"
+              autocomplete="email"
+              required
+            >
+
+            <label for="loginPassword">Password</label>
+
+            <input
+              type="password"
+              id="loginPassword"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            >
+
+            <button type="submit" class="primary-btn">
+              Login to Account
+            </button>
+
+          </form>
+
+          <p>
+            নতুন Customer?
+            <button
+              type="button"
+              data-account-tab="register"
+            >
+              Create Account
+            </button>
+          </p>
+
+        </div>
+
+        <!-- REGISTER PANEL -->
+        <div id="registerPanel" hidden>
+
+          <h3>Create Your Account</h3>
+
+          <p>Rajshahi-Mart-এ নতুন Account তৈরি করো।</p>
+
+          <form id="registerForm">
+
+            <label for="registerName">Full Name</label>
+
+            <input
+              type="text"
+              id="registerName"
+              placeholder="Enter your full name"
+              autocomplete="name"
+              minlength="2"
+              required
+            >
+
+            <label for="registerEmail">Email Address</label>
+
+            <input
+              type="email"
+              id="registerEmail"
+              placeholder="Enter your email"
+              autocomplete="email"
+              required
+            >
+
+            <label for="registerPhone">Phone Number</label>
+
+            <input
+              type="tel"
+              id="registerPhone"
+              placeholder="Enter your phone number"
+              autocomplete="tel"
+              required
+            >
+
+            <label for="registerPassword">Password</label>
+
+            <input
+              type="password"
+              id="registerPassword"
+              placeholder="Minimum 8 characters"
+              autocomplete="new-password"
+              minlength="8"
+              required
+            >
+
+            <button type="submit" class="primary-btn">
+              Create Account
+            </button>
+
+          </form>
+
+          <p>
+            Already have an account?
+            <button
+              type="button"
+              data-account-tab="login"
+            >
+              Login
+            </button>
+          </p>
+
+        </div>
+
+        <!-- ACCOUNT MESSAGE -->
+        <p id="accountMessage" role="status" aria-live="polite"></p>
+
+        <!-- CUSTOMER PROFILE -->
+        <div id="profilePanel" hidden>
+
+          <h3>My Profile</h3>
+
+          <p>Welcome to Rajshahi-Mart!</p>
+
+          <div class="profile-details">
+
+            <p>
+              <strong>Name:</strong>
+              <span id="profileName">Customer</span>
+            </p>
+
+            <p>
+              <strong>Email:</strong>
+              <span id="profileEmail"></span>
+            </p>
+
+            <p>
+              <strong>Phone:</strong>
+              <span id="profilePhone"></span>
+            </p>
+
+            <p>
+              <strong>Account Type:</strong>
+              <span id="profileRole">Customer</span>
+            </p>
+
+          </div>
+
+          <button
+            type="button"
+            class="primary-btn"
+            id="logoutBtn"
+          >
+            Logout
+          </button>
+
+        </div>
+
       </div>
+
     </section>
 
   </main>
 
+  <!-- FOOTER -->
   <footer class="footer">
     <div class="container">
+
       <h3>Rajshahi-Mart</h3>
+
       <p>Online Shopping Platform | Bangladesh</p>
-      <p>© <span id="currentYear"></span> Rajshahi-Mart</p>
+
+      <p>
+        © <span id="currentYear"></span> Rajshahi-Mart
+      </p>
+
     </div>
   </footer>
 
+  <!-- MOBILE NAVIGATION -->
   <nav class="bottom-nav">
+
     <a href="/">Home</a>
+
     <a href="#products">Products</a>
+
     <a href="#cart">Cart</a>
+
     <a href="#account">Account</a>
+
   </nav>
 
   <script src="/js/app.js" defer></script>
